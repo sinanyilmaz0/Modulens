@@ -10,7 +10,7 @@ export interface AngularProjectInfo {
 }
 
 interface AngularJsonProjects {
-  [projectName: string]: { sourceRoot?: string };
+  [projectName: string]: { sourceRoot?: string; root?: string };
 }
 
 /**
@@ -28,7 +28,7 @@ export function getAngularProjectsWithNames(workspacePath: string): AngularProje
   const projects = angularJson.projects;
   if (!projects || typeof projects !== "object") {
     throw new ModulensError(
-      "angular.json has invalid structure. Expected 'projects' with sourceRoot entries.",
+      "angular.json has invalid structure. Expected 'projects' with sourceRoot or root entries.",
       "INVALID_ANGULAR_JSON"
     );
   }
@@ -38,6 +38,10 @@ export function getAngularProjectsWithNames(workspacePath: string): AngularProje
     const project = projects[projectName];
     if (project?.sourceRoot) {
       result.push({ name: projectName, sourceRoot: project.sourceRoot });
+      continue;
+    }
+    if (project?.root) {
+      result.push({ name: projectName, sourceRoot: path.join(project.root, "src") });
     }
   }
   return result;

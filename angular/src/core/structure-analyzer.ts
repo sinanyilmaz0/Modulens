@@ -148,7 +148,10 @@ function getParentDir(path: string): string {
 function getFileNameBase(path: string): string {
   const segments = getPathSegments(path);
   const fileName = segments[segments.length - 1] ?? "";
-  return fileName.replace(/\.component\.ts$/i, "").toLowerCase();
+  return fileName
+    .replace(/\.component\.ts$/i, "")
+    .replace(/\.ts$/i, "")
+    .toLowerCase();
 }
 
 function isLegitimateSharedUI(path: string): boolean {

@@ -355,7 +355,10 @@ export function computeDecompositionSuggestions(
 
     const className =
       diagnostic.className ??
-      component.fileName.replace(".component.ts", "").replace(/-/g, "");
+      component.fileName
+        .replace(/\.component\.ts$/i, "")
+        .replace(/\.ts$/i, "")
+        .replace(/-/g, "");
     const prefix = extractComponentPrefix(className);
 
     const extractedComponents = filtered.componentSuffixes.map((s) =>

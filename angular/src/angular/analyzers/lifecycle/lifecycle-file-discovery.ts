@@ -1,5 +1,6 @@
 import { glob } from "glob";
 import * as path from "path";
+import { findFilesWithAngularClassDecorators } from "../discovery/decorator-file-discovery";
 
 export async function findLifecycleTargets(
   workspacePath: string,
@@ -12,8 +13,23 @@ export async function findLifecycleTargets(
   const files = await glob(pattern, {
     cwd: workspacePath,
     absolute: true,
-    ignore: ["**/node_modules/**", "**/dist/**", "**/.angular/**"],
+    ignore: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.angular/**",
+      "**/.nx/**",
+      "**/.vite/**",
+      "**/.turbo/**",
+      "**/coverage/**",
+      "**/out-tsc/**",
+    ],
   });
 
-  return Array.from(new Set(files));
+  const decoratorFiles = await findFilesWithAngularClassDecorators(
+    workspacePath,
+    sourceRoot,
+    ["Component", "Directive"]
+  );
+
+  return Array.from(new Set([...files, ...decoratorFiles]));
 }

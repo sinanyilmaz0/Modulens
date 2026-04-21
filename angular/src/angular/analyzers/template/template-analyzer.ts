@@ -161,9 +161,8 @@ function getPropertyStringValue(
 }
 
 function getComponentClassName(sourceFile: ts.SourceFile): string {
-  const content = sourceFile.getFullText();
   const fileName = path.basename(sourceFile.fileName);
-  const fallback = fileName.replace(/\.component\.ts$/, "");
+  const fallback = fileName.replace(/\.component\.ts$/i, "").replace(/\.ts$/i, "");
 
   let className: string | undefined;
 
