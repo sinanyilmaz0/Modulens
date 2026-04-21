@@ -182,7 +182,7 @@ function buildComponentDiagnostic(
     responsibilityResult?.className ??
     templateResult?.className ??
     lifecycleResult?.className ??
-    component.fileName.replace(".component.ts", "");
+    component.fileName.replace(/\.component\.ts$/i, "").replace(/\.ts$/i, "");
 
   const roleResult = detectComponentRole({
     component,

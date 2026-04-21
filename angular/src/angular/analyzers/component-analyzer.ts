@@ -1,6 +1,7 @@
 import { glob } from "glob";
 import * as path from "path";
 import * as fs from "fs";
+import { findFilesWithAngularClassDecorators } from "./discovery/decorator-file-discovery";
 
 export type Severity = "WARNING" | "HIGH" | "CRITICAL";
 
@@ -23,15 +24,30 @@ export async function findComponents(
   workspacePath: string,
   sourceRoot: string
 ): Promise<string[]> {
-  const pattern = path.join(sourceRoot, "**/*.component.ts").replace(/\\/g, "/");
+  const legacyPattern = path.join(sourceRoot, "**/*.component.ts").replace(/\\/g, "/");
 
-  const files = await glob(pattern, {
+  const legacyFiles = await glob(legacyPattern, {
     cwd: workspacePath,
     absolute: true,
-    ignore: ["**/node_modules/**", "**/dist/**", "**/.angular/**"],
+    ignore: [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/.angular/**",
+      "**/.nx/**",
+      "**/.vite/**",
+      "**/.turbo/**",
+      "**/coverage/**",
+      "**/out-tsc/**",
+    ],
   });
 
-  return files;
+  const decoratorFiles = await findFilesWithAngularClassDecorators(
+    workspacePath,
+    sourceRoot,
+    ["Component"]
+  );
+
+  return Array.from(new Set([...legacyFiles, ...decoratorFiles]));
 }
 
 export function analyzeComponent(componentPath: string): ComponentAnalysisResult {

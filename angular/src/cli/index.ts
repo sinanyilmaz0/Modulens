@@ -133,7 +133,7 @@ async function handleScan(
     const snapshot = await runScan(resolvedPath);
     if (snapshot === null) {
       console.error(
-        `[Modulens] No Angular projects found in workspace: ${resolvedPath}. Ensure angular.json exists and defines projects.`
+        `[Modulens] No Angular projects found in workspace: ${resolvedPath}. Ensure angular.json exists and defines projects with sourceRoot or root.`
       );
       process.exitCode = 1;
       return;

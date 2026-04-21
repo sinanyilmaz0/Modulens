@@ -91,3 +91,27 @@ test("returns source roots when angular.json is valid", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("falls back to root/src when sourceRoot is missing", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modulens-test-"));
+  try {
+    const angularJson = {
+      projects: {
+        app: { root: "apps/app" },
+        lib: { root: "libs/shared" },
+      },
+    };
+    fs.writeFileSync(
+      path.join(tmpDir, "angular.json"),
+      JSON.stringify(angularJson),
+      "utf-8"
+    );
+    const result = getAngularProjects(tmpDir);
+    assert.deepStrictEqual(
+      result.map((p) => p.replace(/\\/g, "/")),
+      ["apps/app/src", "libs/shared/src"]
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

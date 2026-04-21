@@ -261,7 +261,8 @@ export function computeRefactorTasks(input: RefactorPriorityInput): RefactorTask
     );
 
     const componentName =
-      diagnostic.className ?? component.fileName.replace(".component.ts", "");
+      diagnostic.className ??
+      component.fileName.replace(/\.component\.ts$/i, "").replace(/\.ts$/i, "");
     const suggestedAction =
       dominantIssue && REFACTOR_DIRECTIONS[dominantIssue]
         ? REFACTOR_DIRECTIONS[dominantIssue]
