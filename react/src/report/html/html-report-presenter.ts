@@ -36,8 +36,35 @@ export interface ComponentsExplorerItem {
   searchText: string;
 }
 
+export interface PatternMeta {
+  impactLevel: "low" | "medium" | "high";
+  count: number;
+  mostAffectedAreaForPattern?: string;
+  firstAction?: string;
+}
+
+export interface PatternDrawerComponent {
+  filePath: string;
+  fileName?: string;
+  exportName?: string;
+  highestSeverity?: ReactComponentSummary["highestSeverity"];
+  findingCount?: number;
+  lineCount?: number;
+  importCount?: number;
+  triggeredRuleIds?: string[];
+}
+
+export interface PatternEntry {
+  key: string;
+  name: string;
+  drawerHtml: string;
+  meta?: PatternMeta;
+  components?: readonly PatternDrawerComponent[];
+  relatedRuleIds?: readonly string[];
+}
+
 export interface PatternData {
-  patterns: Record<string, unknown>;
+  patterns: Record<string, PatternEntry>;
   meta: { totalPatterns: number };
 }
 

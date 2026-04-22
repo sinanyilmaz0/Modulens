@@ -122,5 +122,77 @@ export const enTranslations = {
     categoryLifecycleCleanup: "Lifecycle / Cleanup",
     categoryDependencyOrchestration: "Dependency / Orchestration",
   },
+  structure: {
+    sectionTitle: "Structural Concerns",
+    sectionHelper: "Workspace-level structure concerns and boundary signals.",
+    empty: "No structure concerns detected.",
+    notFound: "Structure concern not found.",
+
+    totalConcerns: "Total concerns",
+    categories: "Categories",
+    highConfidence: "High confidence",
+    mostCommonType: "Most common",
+    mostAffectedArea: "Most affected area",
+
+    sortBy: "Sort by",
+    sortImpact: "Impact",
+    sortConfidence: "Confidence",
+    sortAffected: "Affected files",
+    sortType: "Type",
+
+    filterAll: "All",
+    filterConfidence: "Confidence",
+    filterImpact: "Impact",
+    confHigh: "High",
+    confMedium: "Medium",
+    confLow: "Low",
+    impactHigh: "High",
+    impactMedium: "Medium",
+    impactLow: "Low",
+
+    mostCommon: "Most common",
+    mostCommonHint: "Most common concern type in this workspace",
+    areas: "Areas",
+
+    viewDetail: "View details",
+    inspectComponents: "Inspect components",
+    openPlanner: "Open planner",
+    openComponentsFiltered: "Open Components (filtered)",
+
+    whyItMatters: "Why it matters",
+    refactorDirection: "Refactor direction",
+    whyFlaggedHere: "Why flagged",
+    samplePaths: "Sample paths",
+  },
+  planner: {
+    title: "Planner",
+    helper: "Prioritized refactor plan and quick wins.",
+
+    planningSummaryTopTargets: "Top targets",
+    planningSummaryQuickWins: "Quick wins",
+    planningSummaryExtractionGroups: "Extraction groups",
+    planningSummaryBestStartingPoint: "Best starting point",
+    planningSummaryWhyStartHere: "Why start here",
+    planningSummaryWhatUnlocksLater: "What it unlocks later",
+    planningSummaryFirstStepsTitle: "First 3 steps",
+
+    topTargetsTitle: "Top refactor targets",
+    topTargetsHelper: "High-impact components to refactor first.",
+    quickWinsTitle: "Quick wins",
+    quickWinsHelper: "Low-effort, high impact fixes you can do safely.",
+    extractionsTitle: "Extraction opportunities",
+    extractionsHelper: "Extract once and fix multiple components at the same time.",
+
+    openComponentsFiltered: "Open Components (filtered)",
+    copyPath: "Copy path",
+    copySteps: "Copy steps",
+    showMore: "Show more",
+    jumpToExtractions: "Jump to extractions",
+    recommendedExtractions: "Recommended extractions",
+
+    emptyTopTargets: "No refactor targets detected.",
+    emptyExtractions: "No extraction opportunities detected.",
+    emptyQuickWins: "No quick wins detected.",
+  },
 } as const;
 

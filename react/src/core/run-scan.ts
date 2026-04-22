@@ -7,6 +7,7 @@ import type { ScanResult } from "./scan-result";
 import type { ReactProjectSummary, ReactComponentSummary } from "./scan-result";
 import { findReactProjects } from "../react/workspace/react-workspace-reader";
 import { analyzeReactComponentFile } from "../react/component-analyzer";
+import { computeStructureConcerns } from "./structure-analyzer";
 
 function highestSeverityFor(findings: { severity: "info" | "warning" | "high" | "critical" }[]): "info" | "warning" | "high" | "critical" | "none" {
   let level: "none" | "info" | "warning" | "high" | "critical" = "none";
@@ -122,6 +123,10 @@ export async function runScan(workspacePath: string): Promise<AnalysisSnapshot |
     ruleToAffectedComponents: Object.fromEntries(
       Array.from(ruleToAffectedComponents.entries()).map(([k, v]) => [k, Array.from(v)])
     ),
+    structureConcerns: computeStructureConcerns({
+      componentPaths: components.map((c) => c.filePath),
+      components,
+    }),
     warningsAndRecommendations: [],
   };
 

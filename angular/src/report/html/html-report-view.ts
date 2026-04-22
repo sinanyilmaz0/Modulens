@@ -80,6 +80,14 @@ import {
   raw,
   type TableCell,
 } from "./templates";
+
+function safeJsonForInlineScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/<\/script>/gi, "<\\/script>")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 import { formatTemplate, ensureNoUnresolvedTokens } from "./format-template";
 import {
   deriveComponentSummaryLine,
@@ -258,7 +266,7 @@ export function renderHtmlReport(snapshot: AnalysisSnapshot, options: RenderOpti
 
   const htmlClientDetailsMap = buildHtmlClientComponentDetailsMap(componentDetailsMap);
 
-  const translationsJson = JSON.stringify(getTranslations()).replace(/<\/script>/gi, "<\\/script>");
+  const translationsJson = safeJsonForInlineScript(getTranslations());
   const debugAttrs = options.debug
     ? ` data-artifact-source-snapshot-id="${snapshot.runId}" data-aggregation-version="${snapshot.snapshotVersion}" data-data-source="snapshot"`
     : "";
@@ -293,21 +301,21 @@ export function renderHtmlReport(snapshot: AnalysisSnapshot, options: RenderOpti
   ${renderOverviewCompareDetailModal(t)}
 
   <script>
-    window.__REPORT_META__ = ${JSON.stringify(snapshot.meta).replace(/<\/script>/gi, "<\\/script>")};
-    window.__PATH_TO_FAMILY__ = ${JSON.stringify(pathToFamily).replace(/<\/script>/gi, "<\\/script>")};
-    window.__REPORT_DATA__ = ${JSON.stringify(htmlClientDetailsMap).replace(/<\/script>/gi, "<\\/script>")};
-    window.__OTHER_MINOR_CLUSTERS__ = ${JSON.stringify(result.otherMinorClusters ?? []).replace(/<\/script>/gi, "<\\/script>")};
-    window.__BREAKDOWN_MODE__ = ${JSON.stringify(result.breakdownMode ?? "feature-area").replace(/<\/script>/gi, "<\\/script>")};
-    window.__PATTERN_DATA__ = ${JSON.stringify(patternData).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULES_BY_ID__ = ${JSON.stringify(Object.fromEntries(RULES_REGISTRY.map((r) => [r.id, r]))).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULE_TO_AFFECTED__ = ${JSON.stringify(result.ruleToAffectedComponents ?? {}).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULE_VIOLATION_COUNTS__ = ${JSON.stringify(result.ruleViolationCounts ?? {}).replace(/<\/script>/gi, "<\\/script>")};
-    window.__STRUCTURE_BY_TYPE__ = ${JSON.stringify(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c: StructureConcern) => [c.concernType, c]))).replace(/<\/script>/gi, "<\\/script>")};
-    window.__STRUCTURE_TO_PATHS__ = ${JSON.stringify(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c: StructureConcern) => [c.concernType, c.affectedPaths]))).replace(/<\/script>/gi, "<\\/script>")};
+    window.__REPORT_META__ = ${safeJsonForInlineScript(snapshot.meta)};
+    window.__PATH_TO_FAMILY__ = ${safeJsonForInlineScript(pathToFamily)};
+    window.__REPORT_DATA__ = ${safeJsonForInlineScript(htmlClientDetailsMap)};
+    window.__OTHER_MINOR_CLUSTERS__ = ${safeJsonForInlineScript(result.otherMinorClusters ?? [])};
+    window.__BREAKDOWN_MODE__ = ${safeJsonForInlineScript(result.breakdownMode ?? "feature-area")};
+    window.__PATTERN_DATA__ = ${safeJsonForInlineScript(patternData)};
+    window.__RULES_BY_ID__ = ${safeJsonForInlineScript(Object.fromEntries(RULES_REGISTRY.map((r) => [r.id, r])))};
+    window.__RULE_TO_AFFECTED__ = ${safeJsonForInlineScript(result.ruleToAffectedComponents ?? {})};
+    window.__RULE_VIOLATION_COUNTS__ = ${safeJsonForInlineScript(result.ruleViolationCounts ?? {})};
+    window.__STRUCTURE_BY_TYPE__ = ${safeJsonForInlineScript(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c: StructureConcern) => [c.concernType, c])))};
+    window.__STRUCTURE_TO_PATHS__ = ${safeJsonForInlineScript(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c: StructureConcern) => [c.concernType, c.affectedPaths])))};
     window.__TRANSLATIONS__ = ${translationsJson};
     window.__SIGNAL_DISPLAY_LABELS__ = ${JSON.stringify(SIGNAL_DISPLAY_LABELS)};
-    window.__SNAPSHOT_HISTORY__ = ${JSON.stringify(snapshotHistory).replace(/<\/script>/gi, "<\\/script>")};
-    window.__SNAPSHOT_COMPARISONS__ = ${JSON.stringify(snapshotComparisons).replace(/<\/script>/gi, "<\\/script>")};
+    window.__SNAPSHOT_HISTORY__ = ${safeJsonForInlineScript(snapshotHistory)};
+    window.__SNAPSHOT_COMPARISONS__ = ${safeJsonForInlineScript(snapshotComparisons)};
   </script>
   <script>
 ${REPORT_CLIENT_SCRIPT}

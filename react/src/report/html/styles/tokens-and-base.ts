@@ -68,6 +68,46 @@ body {
   background: var(--color-bg);
   min-height: 100vh;
 }
+
+/* Generic button system (used across pages) */
+.btn-primary,
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-weight: 500;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+.btn-primary {
+  background: var(--color-accent);
+  color: #fff;
+  border-color: rgba(59, 130, 246, 0.35);
+}
+.btn-primary:hover {
+  background: rgba(59, 130, 246, 0.9);
+}
+.btn-primary:active { opacity: 0.95; }
+.btn-primary:disabled,
+.btn-primary[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+.btn-secondary {
+  background: var(--color-surface-elevated);
+  color: var(--color-text);
+  border-color: var(--color-border);
+}
+.btn-secondary:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+.btn-secondary:active { opacity: 0.92; }
+.btn-secondary:disabled,
+.btn-secondary[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
 .section-title-caps {
   font-size: 14px;
   font-weight: 600;

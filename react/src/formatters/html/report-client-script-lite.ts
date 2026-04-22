@@ -7,6 +7,9 @@
 export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
       var VALID_PAGES = ["overview","components","patterns","rules","structure","planner"];
       var componentDetails = typeof window.__REPORT_COMPONENT_DETAILS__ !== "undefined" ? window.__REPORT_COMPONENT_DETAILS__ : {};
+      var patternData = typeof window.__PATTERN_DATA__ !== "undefined" ? window.__PATTERN_DATA__ : { patterns: {}, meta: { totalPatterns: 0 } };
+      var structureByType = typeof window.__STRUCTURE_BY_TYPE__ !== "undefined" ? window.__STRUCTURE_BY_TYPE__ : {};
+      var structureToPaths = typeof window.__STRUCTURE_TO_PATHS__ !== "undefined" ? window.__STRUCTURE_TO_PATHS__ : {};
       var snapshotHistory = typeof window.__SNAPSHOT_HISTORY__ !== "undefined" ? window.__SNAPSHOT_HISTORY__ : [];
       var snapshotComparisons = typeof window.__SNAPSHOT_COMPARISONS__ !== "undefined" ? window.__SNAPSHOT_COMPARISONS__ : [];
       var rulesById = typeof window.__RULES_BY_ID__ !== "undefined" ? window.__RULES_BY_ID__ : {};
@@ -59,12 +62,54 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
         showPage(getHashPage());
       }
 
+      function safeJsonParse(s) {
+        try { return JSON.parse(s); } catch (_) { return null; }
+      }
+
+      function copyToClipboard(text, btn, successText, fallbackLabel) {
+        if (!text) return;
+        var ok = false;
+        try {
+          if (navigator && navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch (_) {}
+        if (!ok) {
+          try {
+            var ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "true");
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            ok = true;
+          } catch (_) {}
+        }
+        if (btn && ok) {
+          var prev = btn.textContent || fallbackLabel || "Copy";
+          btn.textContent = successText || "Copied";
+          btn.setAttribute("data-prev-label", prev);
+          setTimeout(function() {
+            var back = btn.getAttribute("data-prev-label") || prev;
+            btn.textContent = back;
+          }, 1200);
+        }
+      }
+
       function esc(s) {
         return (s || "")
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;");
+      }
+
+      function normPath(p) {
+        return (p || "").replace(/\\\\/g, "/");
       }
 
       var detailModalOverlay = document.getElementById("detail-modal-overlay");
@@ -209,6 +254,102 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
         openDetail(buildRuleDetailPayload(ruleId));
       }
 
+      function buildPatternSubtitle(p) {
+        if (!p || !p.meta) return "Pattern";
+        var m = p.meta || {};
+        var impact = (m.impactLevel || "").toString();
+        var count = m.count || 0;
+        var area = m.mostAffectedAreaForPattern || "";
+        var parts = [];
+        if (impact) parts.push(impact.charAt(0).toUpperCase() + impact.slice(1) + " impact");
+        if (count) parts.push(count + " components");
+        if (area) parts.push("Most in " + area);
+        return parts.length ? parts.join(" · ") : "Pattern";
+      }
+
+      function buildPatternDetailPayload(patternKey) {
+        var p = patternData && patternData.patterns ? patternData.patterns[patternKey] : null;
+        var title = (p && p.name) ? p.name : (patternKey || "Pattern");
+        var subtitle = buildPatternSubtitle(p);
+        var html = (p && p.drawerHtml) ? p.drawerHtml : "<div class=\\"empty-state empty-state-contextual\\">Pattern not found.</div>";
+        return { type: "pattern", id: patternKey, title: title, subtitle: subtitle, html: html };
+      }
+
+      function openPatternDetail(patternKey, insideModal) {
+        var payload = buildPatternDetailPayload(patternKey);
+        if (insideModal) pushDetail(payload);
+        else openDetail(payload);
+      }
+
+      function structLabel(key, fallback) {
+        var s = translations && translations.structure ? translations.structure : {};
+        return (s && s[key]) ? s[key] : fallback;
+      }
+
+      function renderStructureDetailContent(concern) {
+        if (!concern) return "<div class=\\"empty-state empty-state-contextual\\">" + esc(structLabel("notFound", "Structure concern not found.")) + "</div>";
+        var conf = concern.confidence || "medium";
+        var impact = concern.impact || "medium";
+        var affectedCount = concern.affectedCount || 0;
+        var why = concern.whyItMatters || "";
+        var direction = concern.refactorDirection || "";
+        var flagged = concern.whyFlaggedHere || "";
+        var samplePaths = concern.samplePaths || [];
+        var areas = (concern.affectedAreasWithCounts && concern.affectedAreasWithCounts.length) ? concern.affectedAreasWithCounts : [];
+
+        var html = "";
+        html += "<div class=\\"drawer-header-block\\">";
+        html += "<h3 class=\\"drawer-component-name\\">" + esc(concern.concernType || "Structure concern") + "</h3>";
+        html += "<div class=\\"drawer-header-badges\\">" +
+          "<span class=\\"badge " + esc(conf) + "\\">" + esc(conf) + "</span>" +
+          "<span class=\\"badge " + esc(impact) + "\\">" + esc(impact) + "</span>" +
+          "<span class=\\"badge info\\">" + affectedCount + " files</span>" +
+        "</div>";
+        if (concern.explanation) {
+          html += "<p class=\\"drawer-diagnosis-line drawer-diagnosis-one-liner\\">" + esc(concern.explanation) + "</p>";
+        }
+        html += "</div>";
+
+        if (areas && areas.length) {
+          html += "<div class=\\"detail-section\\"><h4 class=\\"detail-section-title\\">" + esc(structLabel("areas", "Areas")) + "</h4>";
+          html += "<div class=\\"badges\\">" + areas.slice(0, 12).map(function(a) {
+            return "<span class=\\"badge info\\">" + esc(a.area) + " · " + esc(String(a.count)) + "</span>";
+          }).join(" ") + "</div></div>";
+        }
+
+        if (why) html += "<div class=\\"detail-section\\"><h4 class=\\"detail-section-title\\">" + esc(structLabel("whyItMatters", "Why it matters")) + "</h4><div class=\\"text-muted\\">" + esc(why) + "</div></div>";
+        if (direction) html += "<div class=\\"detail-section\\"><h4 class=\\"detail-section-title\\">" + esc(structLabel("refactorDirection", "Refactor direction")) + "</h4><div>" + esc(direction) + "</div></div>";
+        if (flagged) html += "<div class=\\"detail-section\\"><h4 class=\\"detail-section-title\\">" + esc(structLabel("whyFlaggedHere", "Why flagged")) + "</h4><div class=\\"text-muted\\">" + esc(flagged) + "</div></div>";
+
+        if (samplePaths && samplePaths.length) {
+          html += "<div class=\\"detail-section\\"><h4 class=\\"detail-section-title\\">" + esc(structLabel("samplePaths", "Sample paths")) + "</h4>";
+          html += "<div class=\\"drawer-file-context\\">" + samplePaths.slice(0, 8).map(function(p) {
+            return "<div class=\\"drawer-path-block\\"><div class=\\"drawer-path\\">" + esc(p) + "</div><button type=\\"button\\" class=\\"drawer-path-copy\\" data-copy-path=\\"" + esc(p) + "\\">Copy</button></div>";
+          }).join("") + "</div></div>";
+        }
+
+        html += "<div class=\\"structure-modal-actions detail-actions\\">" +
+          "<button type=\\"button\\" class=\\"overview-compare-cta-btn\\" data-open-components-with-structure=\\"" + esc(concern.concernType || "") + "\\">" + esc(structLabel("openComponentsFiltered", "Open Components (filtered)")) + "</button>" +
+        "</div>";
+        return html;
+      }
+
+      function buildStructureDetailPayload(concernType) {
+        var c = structureByType ? structureByType[concernType] : null;
+        var title = c && c.concernType ? c.concernType : (concernType || "Structure");
+        var subtitleParts = [];
+        if (c && c.confidence) subtitleParts.push(String(c.confidence).toUpperCase() + " confidence");
+        if (c && c.impact) subtitleParts.push(String(c.impact).toUpperCase() + " impact");
+        var subtitle = subtitleParts.join(" · ");
+        return { type: "structure", id: concernType, title: title, subtitle: subtitle, html: renderStructureDetailContent(c) };
+      }
+
+      function openStructureDetail(concernType, insideModal) {
+        var payload = buildStructureDetailPayload(concernType);
+        if (insideModal) pushDetail(payload);
+        else openDetail(payload);
+      }
+
       function parseRuleIds(str) {
         if (!str) return [];
         return str.split(/[\\s,]+/).map(function(s){ return (s || "").trim(); }).filter(Boolean);
@@ -243,6 +384,10 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
         var issueType = issueEl ? (issueEl.value || "all") : "all";
         var ruleEl = document.getElementById("filter-rule-id");
         var ruleId = ruleEl ? (ruleEl.value || "") : "";
+        var structureEl = document.getElementById("filter-structure-concern");
+        var structureFilter = structureEl ? (structureEl.value || "").trim() : "";
+        var structurePaths = (structureFilter && structureToPaths && structureToPaths[structureFilter]) ? structureToPaths[structureFilter] : null;
+        var structurePathSet = structurePaths ? new Set(structurePaths.map(function(p){ return normPath(p); })) : null;
         var showHealthyEl = document.getElementById("show-healthy-components");
         var showHealthy = showHealthyEl ? !!showHealthyEl.checked : true;
         var sortEl = document.getElementById("components-sort");
@@ -260,6 +405,7 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
           var rRules = parseRuleIds(r.getAttribute("data-rule-ids") || "");
           var warningCount = parseInt(r.getAttribute("data-warning-count") || "0", 10) || 0;
           var rIssue = r.getAttribute("data-issue-type") || "all";
+          var rPath = normPath(r.getAttribute("data-file-path") || "");
 
           var ok = true;
           if (q && searchText.indexOf(q) < 0) ok = false;
@@ -267,6 +413,7 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
           if (ok && issueType && issueType !== "all" && rIssue !== issueType) ok = false;
           if (ok && !showHealthy && warningCount === 0) ok = false;
           if (ok && ruleId && rRules.indexOf(ruleId) < 0) ok = false;
+          if (ok && structurePathSet && rPath && !structurePathSet.has(rPath)) ok = false;
 
           if (ok) matched.push(r);
         }
@@ -673,6 +820,15 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
         });
         document.addEventListener("click", function(e) {
           if (!detailModalBody) return;
+          var copyBtn = e.target && e.target.closest ? e.target.closest("[data-copy-path]") : null;
+          if (copyBtn) {
+            var cp = copyBtn.getAttribute("data-copy-path") || "";
+            try {
+              if (navigator && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(cp);
+            } catch (_) {}
+            return;
+          }
+
           var compBtn = e.target && e.target.closest ? e.target.closest("[data-open-component]") : null;
           if (compBtn) {
             var p = compBtn.getAttribute("data-open-component");
@@ -682,6 +838,23 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
               showPage("components");
               window.location.hash = "components";
               openComponentDetail(p);
+            }
+            return;
+          }
+          var openComponentsStruct = e.target && e.target.closest ? e.target.closest("[data-open-components-with-structure]") : null;
+          if (openComponentsStruct) {
+            var st = openComponentsStruct.getAttribute("data-open-components-with-structure") || "";
+            if (st) {
+              e.preventDefault();
+              closeDetailModal();
+              showPage("components");
+              window.location.hash = "components";
+              var structureEl2 = document.getElementById("filter-structure-concern");
+              if (structureEl2) {
+                structureEl2.value = st;
+                componentsExplorerState.page = 1;
+                applyComponentsExplorerFilters();
+              }
             }
             return;
           }
@@ -722,6 +895,213 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
             }
             return;
           }
+
+          var openPatternInline = e.target && e.target.closest ? e.target.closest("[data-pattern-key]") : null;
+          if (openPatternInline && openPatternInline.closest && openPatternInline.closest("#detail-modal-body")) {
+            var pk = openPatternInline.getAttribute("data-pattern-key");
+            if (pk) {
+              e.preventDefault();
+              openPatternDetail(pk, true);
+            }
+            return;
+          }
+        });
+      }
+
+      function bindPlannerPage() {
+        document.body.addEventListener("click", function(e) {
+          var showMore = e.target && e.target.closest ? e.target.closest("[data-planner-show-more]") : null;
+          if (showMore) {
+            e.preventDefault();
+            e.stopPropagation();
+            var list = document.querySelector(".planner-targets-list");
+            if (list) {
+              var hidden = list.querySelectorAll(".planner-target-hidden");
+              for (var i = 0; i < hidden.length; i++) hidden[i].classList.remove("planner-target-hidden");
+            }
+            showMore.style.display = "none";
+            return;
+          }
+
+          var copyPathBtn = e.target && e.target.closest ? e.target.closest(".refactor-target-path-copy") : null;
+          if (copyPathBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            var pathToCopy = copyPathBtn.getAttribute("data-copy-path") || "";
+            var success = (translations && translations.actions && translations.actions.copySuccessPath) || "File path copied";
+            copyToClipboard(pathToCopy, copyPathBtn, success, "Copy path");
+            return;
+          }
+
+          var copyStepsBtn = e.target && e.target.closest ? e.target.closest(".copy-refactor-steps-btn") : null;
+          if (copyStepsBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            var stepsRaw = copyStepsBtn.getAttribute("data-copy-steps") || "";
+            var parsed = safeJsonParse(stepsRaw);
+            var text = Array.isArray(parsed) ? parsed.join(\"\\\\n\") : (stepsRaw || "");
+            var success2 = (translations && translations.actions && translations.actions.copySuccessSteps) || "Refactor steps copied";
+            copyToClipboard(text, copyStepsBtn, success2, "Copy steps");
+            return;
+          }
+
+          var navLink = e.target && e.target.closest ? e.target.closest(".planner-nav-link") : null;
+          if (navLink) {
+            e.preventDefault();
+            e.stopPropagation();
+            var nav = navLink.getAttribute("data-nav") || "";
+            var search = navLink.getAttribute("data-search");
+            var ruleId = navLink.getAttribute("data-rule-id");
+            var structureConcern = navLink.getAttribute("data-structure-concern");
+            var issueType = navLink.getAttribute("data-issue-type");
+            var plannerSection = navLink.getAttribute("data-planner-section");
+            if (nav && VALID_PAGES.indexOf(nav) >= 0) {
+              closeDetailModal();
+              showPage(nav);
+              window.location.hash = nav;
+              if (nav === "planner" && plannerSection) {
+                requestAnimationFrame(function() {
+                  var sectionEl = document.getElementById(plannerSection);
+                  if (sectionEl && sectionEl.scrollIntoView) sectionEl.scrollIntoView({ behavior: "smooth", block: "start" });
+                });
+              }
+              if (nav === "components") {
+                var si = document.getElementById("components-search");
+                var ruleEl = document.getElementById("filter-rule-id");
+                var structureEl = document.getElementById("filter-structure-concern");
+                var issueEl = document.getElementById("filter-issue-type");
+                var severityEl = document.getElementById("filter-severity");
+                var showHealthyEl = document.getElementById("show-healthy-components");
+                if (si) si.value = "";
+                if (ruleEl) ruleEl.value = "";
+                if (structureEl) structureEl.value = "";
+                if (issueEl) issueEl.value = "all";
+                if (severityEl) severityEl.value = "all";
+                if (showHealthyEl) showHealthyEl.checked = true;
+                if (search && si) si.value = search;
+                if (ruleId && ruleEl) ruleEl.value = ruleId;
+                if (structureConcern && structureEl) structureEl.value = structureConcern;
+                if (issueType && issueEl) issueEl.value = issueType;
+                componentsExplorerState.page = 1;
+                applyComponentsExplorerFilters();
+              }
+            }
+            return;
+          }
+        });
+      }
+
+      function bindStructurePage() {
+        var page = document.getElementById("page-structure");
+        if (!page) return;
+
+        function impactRank(v) {
+          if (v === "high") return 3;
+          if (v === "medium") return 2;
+          return 1;
+        }
+        function confRank(v) {
+          if (v === "high") return 3;
+          if (v === "medium") return 2;
+          return 1;
+        }
+
+        function applyStructureFiltersAndSort() {
+          var list = document.getElementById("structure-concerns-list");
+          if (!list) return;
+          var cards = list.querySelectorAll(".structure-concern-card");
+          var sortEl = document.getElementById("structure-sort");
+          var sort = sortEl ? (sortEl.value || "impact") : "impact";
+          var confEl = document.getElementById("structure-filter-confidence");
+          var conf = confEl ? (confEl.value || "") : "";
+          var impEl = document.getElementById("structure-filter-impact");
+          var imp = impEl ? (impEl.value || "") : "";
+
+          var visible = [];
+          for (var i = 0; i < cards.length; i++) {
+            var c = cards[i];
+            var cConf = c.getAttribute("data-confidence") || "medium";
+            var cImp = c.getAttribute("data-impact") || "medium";
+            var ok = true;
+            if (conf && cConf !== conf) ok = false;
+            if (ok && imp && cImp !== imp) ok = false;
+            c.style.display = ok ? "" : "none";
+            if (ok) visible.push(c);
+          }
+
+          function strCompare(a, b) {
+            a = (a || "").toString();
+            b = (b || "").toString();
+            return a === b ? 0 : (a < b ? -1 : 1);
+          }
+
+          visible.sort(function(a, b) {
+            var aType = a.getAttribute("data-concern-type") || "";
+            var bType = b.getAttribute("data-concern-type") || "";
+            var aConf = a.getAttribute("data-confidence") || "medium";
+            var bConf = b.getAttribute("data-confidence") || "medium";
+            var aImp = a.getAttribute("data-impact") || "medium";
+            var bImp = b.getAttribute("data-impact") || "medium";
+            var aAff = parseInt(a.getAttribute("data-affected-count") || "0", 10) || 0;
+            var bAff = parseInt(b.getAttribute("data-affected-count") || "0", 10) || 0;
+            if (sort === "confidence") return compareNum(confRank(bConf), confRank(aConf)) || compareNum(impactRank(bImp), impactRank(aImp)) || compareNum(bAff, aAff) || strCompare(aType, bType);
+            if (sort === "affected") return compareNum(bAff, aAff) || compareNum(impactRank(bImp), impactRank(aImp)) || compareNum(confRank(bConf), confRank(aConf)) || strCompare(aType, bType);
+            if (sort === "type") return strCompare(aType, bType) || compareNum(impactRank(bImp), impactRank(aImp)) || compareNum(confRank(bConf), confRank(aConf));
+            // default impact
+            return compareNum(impactRank(bImp), impactRank(aImp)) || compareNum(confRank(bConf), confRank(aConf)) || compareNum(bAff, aAff) || strCompare(aType, bType);
+          });
+
+          for (var j = 0; j < visible.length; j++) list.appendChild(visible[j]);
+        }
+
+        var sortEl = document.getElementById("structure-sort");
+        var confEl = document.getElementById("structure-filter-confidence");
+        var impEl = document.getElementById("structure-filter-impact");
+        if (sortEl) sortEl.addEventListener("change", applyStructureFiltersAndSort);
+        if (confEl) confEl.addEventListener("change", applyStructureFiltersAndSort);
+        if (impEl) impEl.addEventListener("change", applyStructureFiltersAndSort);
+
+        page.addEventListener("click", function(e) {
+          var viewBtn = e.target && e.target.closest ? e.target.closest(".structure-btn-view") : null;
+          if (viewBtn) {
+            var ct = viewBtn.getAttribute("data-concern-type") || "";
+            if (ct) { e.preventDefault(); openStructureDetail(ct, false); }
+            return;
+          }
+
+          var navLink = e.target && e.target.closest ? e.target.closest("[data-structure-concern]") : null;
+          if (navLink) {
+            var st = navLink.getAttribute("data-structure-concern") || "";
+            var nav = navLink.getAttribute("data-nav") || "";
+            if (st && nav === "components") {
+              e.preventDefault();
+              closeDetailModal();
+              showPage("components");
+              window.location.hash = "components";
+              var sEl = document.getElementById("filter-structure-concern");
+              if (sEl) {
+                sEl.value = st;
+                componentsExplorerState.page = 1;
+                applyComponentsExplorerFilters();
+              }
+              return;
+            }
+          }
+        });
+
+        applyStructureFiltersAndSort();
+      }
+
+      function bindPatternsPage() {
+        var page = document.getElementById("page-patterns");
+        if (!page) return;
+        page.addEventListener("click", function(e) {
+          var btn = e.target && e.target.closest ? e.target.closest(".pattern-explore-btn") : null;
+          if (!btn) return;
+          var key = btn.getAttribute("data-pattern-key");
+          if (!key) return;
+          e.preventDefault();
+          openPatternDetail(key, false);
         });
       }
 
@@ -846,7 +1226,10 @@ export const REPORT_CLIENT_SCRIPT_LITE = `    (function() {
       bindComponentsExplorer();
       bindDetailModal();
       bindSnapshotCompare();
+      bindPatternsPage();
       bindRulesPage();
+      bindStructurePage();
+      bindPlannerPage();
       bindExport();
     })();`;
 
