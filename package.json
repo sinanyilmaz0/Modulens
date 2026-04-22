@@ -1,12 +1,12 @@
 {
   "name": "modulens",
   "private": true,
-  "workspaces": ["angular"],
+  "workspaces": ["angular", "react"],
   "scripts": {
-    "build": "npm run build -w angular",
-    "test": "npm run test -w angular",
+    "build": "npm run build -w angular && npm run build -w react",
+    "test": "npm run test -w angular && npm run test -w react",
     "dev": "npm run dev -w angular",
-    "clean": "rimraf angular/dist dist"
+    "clean": "rimraf angular/dist react/dist dist"
   },
   "devDependencies": {
     "rimraf": "^6.0.1",

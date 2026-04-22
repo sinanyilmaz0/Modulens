@@ -1,6 +1,8 @@
 /**
  * Embedded CSS for HTML report.
- * Uses CSS variables for theming; can be extracted to CSS module for React later.
+ *
+ * NOTE: This must live under `angular/src` to satisfy Angular's TypeScript
+ * `rootDir` constraint during builds.
  */
 import { REPORT_STYLES_TOKENS_AND_BASE } from "./styles/tokens-and-base";
 import { REPORT_STYLES_DASHBOARD_LAYOUT } from "./styles/dashboard-layout";
