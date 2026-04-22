@@ -4,11 +4,13 @@ import type { SnapshotComparison } from "../../report/snapshot-compare-precomput
 import { REPORT_STYLES } from "../../report/html/styles";
 import { REPORT_CLIENT_SCRIPT_LITE } from "./report-client-script-lite";
 import { RULES_REGISTRY, getRulesByCategory } from "../../rules/rule-registry";
+import type { StructureConcern, StructureAnalysisResult } from "../../core/structure-models";
 import {
   enrichRulesWithWorkspaceData,
   getTopActionableRules,
 } from "../../rules/rule-priority";
 import { getTranslations } from "../../report/html/i18n/translations";
+import { buildPlannerData } from "../../report/html/planner-data-builder";
 
 function escapeHtml(raw: string): string {
   return raw
@@ -17,6 +19,159 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+function safeJsonForInlineScript(value: unknown): string {
+  // Protect against:
+  // - closing script tag injection
+  // - JS parser errors caused by Unicode line/paragraph separators (U+2028/U+2029)
+  return JSON.stringify(value)
+    .replace(/<\/script>/gi, "<\\/script>")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function renderStructureConcernCard(
+  concern: StructureConcern,
+  t: ReturnType<typeof getTranslations>,
+  isMostCommon = false
+): string {
+  const s = (t as { structure?: Record<string, string | undefined> }).structure ?? {};
+  const impact = concern.impact ?? "medium";
+  const conf = concern.confidence ?? "medium";
+  const affectedCount = concern.affectedCount ?? 0;
+  const topAreas = (concern.affectedAreasWithCounts ?? [])
+    .slice(0, 3)
+    .map((a) => a.area)
+    .filter(Boolean);
+  const areasDataAttr = topAreas.join(" ");
+  const areasChips = topAreas
+    .map((a) => `<span class="diagnosis-chip">${escapeHtml(a)}</span>`)
+    .join("");
+
+  const mostCommonBadge = isMostCommon
+    ? `<span class="badge info" title="${escapeHtml(s.mostCommonHint ?? "Most common concern type in this workspace")}">${escapeHtml(s.mostCommon ?? "Most common")}</span>`
+    : "";
+
+  const viewLabel = s.viewDetail ?? "View details";
+  const inspectLabel = s.inspectComponents ?? "Inspect components";
+  const planLabel = s.openPlanner ?? "Open planner";
+
+  return `
+    <div class="structure-concern-card card ${isMostCommon ? "structure-card-most-common" : ""}"
+      data-concern-type="${escapeHtml(concern.concernType)}"
+      data-confidence="${escapeHtml(conf)}"
+      data-impact="${escapeHtml(impact)}"
+      data-affected-count="${affectedCount}"
+      data-areas="${escapeHtml(areasDataAttr)}">
+      <div class="card-head">
+        <div class="card-title-wrap">
+          <h3 class="card-title">${escapeHtml(concern.concernType)}</h3>
+          <div class="badges">
+            ${mostCommonBadge}
+            <span class="badge ${escapeHtml(conf)}">${escapeHtml(conf)}</span>
+            <span class="badge ${escapeHtml(impact)}">${escapeHtml(impact)}</span>
+          </div>
+        </div>
+        <div class="card-meta text-muted">
+          <span>${affectedCount} files</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <p class="drawer-diagnosis-line drawer-diagnosis-one-liner">${escapeHtml(concern.explanation ?? "")}</p>
+        ${
+          areasChips
+            ? `<div class="diagnosis-concerns-chips" aria-label="${escapeHtml(s.areas ?? "Areas")}">${areasChips}</div>`
+            : ""
+        }
+        <div class="drawer-next-actions">
+          <button type="button" class="btn-primary structure-btn-view" data-concern-type="${escapeHtml(concern.concernType)}">${escapeHtml(viewLabel)}</button>
+          <a href="#components" class="btn-secondary planner-nav-link" data-nav="components" data-structure-concern="${escapeHtml(concern.concernType)}">${escapeHtml(inspectLabel)}</a>
+          <a href="#planner" class="btn-secondary planner-nav-link" data-nav="planner" data-planner-section="extraction-opportunities" data-structure-concern="${escapeHtml(concern.concernType)}">${escapeHtml(planLabel)}</a>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderStructurePage(
+  concerns: StructureAnalysisResult | undefined,
+  t: ReturnType<typeof getTranslations>
+): string {
+  const s = (t as { structure?: Record<string, string | undefined> }).structure ?? {};
+
+  if (!concerns || !concerns.concerns || concerns.concerns.length === 0) {
+    return `
+      <div class="structure-page">
+        <div class="overview-section">
+          <h2 class="page-section-title section-title-caps">${escapeHtml(s.sectionTitle ?? "Structural Concerns")}</h2>
+          <p class="section-helper text-muted">${escapeHtml(s.sectionHelper ?? "Workspace-level structure concerns and boundary signals.")}</p>
+        </div>
+        <div class="overview-section">
+          <div class="empty-state empty-state-contextual">${escapeHtml(s.empty ?? "No structure concerns detected.")}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const total = concerns.totalConcerns ?? 0;
+  const categories = concerns.categoryCount ?? concerns.concerns.length;
+  const hiConf = concerns.highConfidenceCount ?? 0;
+  const mostCommonType = concerns.mostCommonType ?? "";
+  const mostAffectedArea = concerns.mostAffectedArea ?? "";
+  const insight = concerns.insightSentence ?? "";
+
+  const mostCommonKey = concerns.mostCommonType ?? concerns.primaryStructuralSmell;
+
+  const cards = concerns.concerns
+    .map((c) => renderStructureConcernCard(c, t, !!mostCommonKey && c.concernType === mostCommonKey))
+    .join("");
+
+  return `
+    <div class="structure-page">
+      <div class="structure-page-header">
+        <h2 class="page-section-title section-title-caps">${escapeHtml(s.sectionTitle ?? "Structural Concerns")}</h2>
+        <p class="section-helper text-muted">${escapeHtml(s.sectionHelper ?? "Workspace-level structure concerns and boundary signals.")}</p>
+      </div>
+      <div class="diagnosis-summary">
+        <div class="diagnosis-stat-grid">
+          <div class="diagnosis-stat"><div class="diagnosis-stat-label">${escapeHtml(s.totalConcerns ?? "Total concerns")}</div><div class="diagnosis-stat-value">${total}</div></div>
+          <div class="diagnosis-stat"><div class="diagnosis-stat-label">${escapeHtml(s.categories ?? "Categories")}</div><div class="diagnosis-stat-value">${categories}</div></div>
+          <div class="diagnosis-stat"><div class="diagnosis-stat-label">${escapeHtml(s.highConfidence ?? "High confidence")}</div><div class="diagnosis-stat-value">${hiConf}</div></div>
+          <div class="diagnosis-stat"><div class="diagnosis-stat-label">${escapeHtml(s.mostCommonType ?? "Most common")}</div><div class="diagnosis-stat-value">${escapeHtml(mostCommonType || "—")}</div></div>
+          <div class="diagnosis-stat"><div class="diagnosis-stat-label">${escapeHtml(s.mostAffectedArea ?? "Most affected area")}</div><div class="diagnosis-stat-value">${escapeHtml(mostAffectedArea || "—")}</div></div>
+        </div>
+      </div>
+      ${insight ? `<div class="patterns-workspace-context">${escapeHtml(insight)}</div>` : ""}
+      <div class="structure-toolbar">
+        <label class="components-sort-label">${escapeHtml(s.sortBy ?? "Sort by")}:
+          <select id="structure-sort" class="structure-select">
+            <option value="impact">${escapeHtml(s.sortImpact ?? "Impact")}</option>
+            <option value="confidence">${escapeHtml(s.sortConfidence ?? "Confidence")}</option>
+            <option value="affected">${escapeHtml(s.sortAffected ?? "Affected files")}</option>
+            <option value="type">${escapeHtml(s.sortType ?? "Type")}</option>
+          </select>
+        </label>
+        <label>${escapeHtml(s.filterConfidence ?? "Confidence")}:
+          <select id="structure-filter-confidence" class="structure-select">
+            <option value="">${escapeHtml(s.filterAll ?? "All")}</option>
+            <option value="high">${escapeHtml(s.confHigh ?? "High")}</option>
+            <option value="medium">${escapeHtml(s.confMedium ?? "Medium")}</option>
+            <option value="low">${escapeHtml(s.confLow ?? "Low")}</option>
+          </select>
+        </label>
+        <label>${escapeHtml(s.filterImpact ?? "Impact")}:
+          <select id="structure-filter-impact" class="structure-select">
+            <option value="">${escapeHtml(s.filterAll ?? "All")}</option>
+            <option value="high">${escapeHtml(s.impactHigh ?? "High")}</option>
+            <option value="medium">${escapeHtml(s.impactMedium ?? "Medium")}</option>
+            <option value="low">${escapeHtml(s.impactLow ?? "Low")}</option>
+          </select>
+        </label>
+      </div>
+      <div class="card-list rules-card-list" id="structure-concerns-list">${cards}</div>
+    </div>
+  `;
 }
 
 function renderRuleCard(args: {
@@ -72,6 +227,217 @@ function canonicalSeverityFromReactHighest(
   if (h === "high") return { canonical: "HIGH", className: "high" };
   if (h === "warning") return { canonical: "WARNING", className: "warning" };
   return { canonical: "LOW", className: "low" };
+}
+
+function renderPlannerPage(args: {
+  snapshot: AnalysisSnapshot;
+  t: ReturnType<typeof getTranslations>;
+}): string {
+  const { snapshot, t } = args;
+  const plannerT = (t as { planner?: Record<string, string | undefined> }).planner ?? {};
+  const title = plannerT.title ?? "Planner";
+  const helper = plannerT.helper ?? "Prioritized refactor plan and quick wins.";
+  const topTargetsTitle = plannerT.topTargetsTitle ?? "Top refactor targets";
+  const topTargetsHelper = plannerT.topTargetsHelper ?? "High-impact components to refactor first.";
+  const quickWinsTitle = plannerT.quickWinsTitle ?? "Quick wins";
+  const quickWinsHelper = plannerT.quickWinsHelper ?? "Low-effort, high impact fixes you can do safely.";
+  const extractionsTitle = plannerT.extractionsTitle ?? "Extraction opportunities";
+  const extractionsHelper = plannerT.extractionsHelper ?? "Extract once and fix multiple components at the same time.";
+  const openComponents = plannerT.openComponentsFiltered ?? "Open Components (filtered)";
+  const copyPathLabel = plannerT.copyPath ?? "Copy path";
+  const copyStepsLabel = plannerT.copySteps ?? "Copy steps";
+  const showMoreLabel = plannerT.showMore ?? "Show more";
+
+  const data = buildPlannerData({
+    result: snapshot.result,
+    patternData: snapshot.patternData,
+  });
+
+  const topTargets = data.topTargets ?? [];
+  const quickWins = data.quickWins ?? [];
+  const extractions = data.extractions ?? [];
+
+  const topCount = topTargets.length;
+  const quickWinCount = quickWins.length;
+  const extractionCount = extractions.length;
+  const phaseChip =
+    data.phaseFacts?.suggestedPhase != null
+      ? `<span class="planner-chip planner-chip-phase planner-chip-phase-${data.phaseFacts.suggestedPhase}">Phase ${data.phaseFacts.suggestedPhase}</span>`
+      : "";
+  const roiLabel = data.roiHints?.bestImmediateStartLabel
+    ? `<span class="planner-chip planner-chip-roi">${escapeHtml(data.roiHints.bestImmediateStartLabel)}</span>`
+    : "";
+
+  const firstStepsHtml = (data.firstSteps ?? [])
+    .map((s) => `<li>${escapeHtml(s.actionableCopy ?? s.label)}</li>`)
+    .join("");
+
+  const planningSummaryHtml = `
+    <section class="planner-planning-summary">
+      <div class="planner-summary-kpi">
+        <div class="planner-summary-kpi-item"><div class="planner-summary-count">${topCount}</div><div class="planner-summary-label">${escapeHtml(plannerT.planningSummaryTopTargets ?? "Top targets")}</div></div>
+        <div class="planner-summary-kpi-item"><div class="planner-summary-count">${quickWinCount}</div><div class="planner-summary-label">${escapeHtml(plannerT.planningSummaryQuickWins ?? "Quick wins")}</div></div>
+        <div class="planner-summary-kpi-item"><div class="planner-summary-count">${extractionCount}</div><div class="planner-summary-label">${escapeHtml(plannerT.planningSummaryExtractionGroups ?? "Extraction groups")}</div></div>
+      </div>
+      <div class="planner-summary-insight">
+        <div class="planner-summary-insight-row">
+          <span class="planner-summary-label-inline">${escapeHtml(plannerT.planningSummaryBestStartingPoint ?? "Best starting point")}</span>
+          <span class="planner-summary-oneliner">${escapeHtml(data.summaryStrings.bestStartingPoint)}</span>
+        </div>
+        <div class="planner-summary-insight-row">
+          <span class="planner-summary-label-inline">${escapeHtml(plannerT.planningSummaryWhyStartHere ?? "Why start here")}</span>
+          <span class="planner-summary-what-next">${escapeHtml(data.summaryStrings.whyStartHere)}</span>
+        </div>
+        ${
+          data.summaryStrings.whatUnlocksLater
+            ? `<div class="planner-summary-insight-row"><span class="planner-summary-label-inline">${escapeHtml(plannerT.planningSummaryWhatUnlocksLater ?? "What it unlocks")}</span><span class="planner-summary-what-next">${escapeHtml(data.summaryStrings.whatUnlocksLater)}</span></div>`
+            : ""
+        }
+        ${
+          data.summaryStrings.crossCuttingNote
+            ? `<div class="planner-summary-cross-cutting">${escapeHtml(data.summaryStrings.crossCuttingNote)}</div>`
+            : ""
+        }
+      </div>
+      <div class="planner-summary-phase">
+        ${phaseChip}
+        ${roiLabel}
+      </div>
+      ${
+        firstStepsHtml
+          ? `<div class="planner-summary-first-steps"><div class="planner-summary-label-inline">${escapeHtml(plannerT.planningSummaryFirstStepsTitle ?? "First 3 steps")}</div><ul class="planner-first-steps-list">${firstStepsHtml}</ul></div>`
+          : ""
+      }
+    </section>
+  `;
+
+  const topTargetsCards = topTargets
+    .map((tgt, idx) => {
+      const hiddenClass = idx >= 6 ? "planner-target-hidden" : "";
+      const steps = (tgt.refactorSteps ?? []).slice(0, 4);
+      const stepsJson = JSON.stringify(steps);
+      const stepsHtml =
+        steps.length > 0
+          ? `<div class="refactor-target-steps">
+            <div class="refactor-target-ranking">${escapeHtml(tgt.whyInThisPhase)}</div>
+            <ul>${steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
+          </div>`
+          : "";
+      return `
+        <div class="card top-refactor-target-card ${hiddenClass}" data-file-path="${escapeHtml(tgt.filePath)}">
+          <div class="refactor-target-header">
+            <h3 class="card-title">${escapeHtml(tgt.componentName)}</h3>
+            <div class="refactor-target-meta-compact compact-meta-row">
+              <span class="impact-badge">${escapeHtml(tgt.impact)}</span>
+              <span class="effort-badge">${escapeHtml(tgt.effort)}</span>
+              <span class="planner-chip planner-chip-phase planner-chip-phase-${tgt.phase}">Phase ${tgt.phase}</span>
+              <span class="planner-chip planner-chip-roi">${escapeHtml(tgt.roiLabel)}</span>
+            </div>
+            <div class="refactor-target-path-wrap">
+              <span class="refactor-target-path" title="${escapeHtml(tgt.filePath)}">${escapeHtml(tgt.shortPath)}</span>
+              <button type="button" class="planner-btn-utility refactor-target-path-copy" data-copy-path="${escapeHtml(tgt.filePath)}">${escapeHtml(copyPathLabel)}</button>
+            </div>
+          </div>
+          <div class="refactor-target-why-now">${escapeHtml(tgt.whyPrioritized)}</div>
+          ${stepsHtml}
+          <div class="refactor-target-actions">
+            <a href="#components" class="planner-btn-primary planner-nav-link" data-nav="components" data-search="${escapeHtml(tgt.componentName)}">${escapeHtml(openComponents)}</a>
+            <button type="button" class="planner-btn-secondary copy-refactor-steps-btn" data-copy-steps="${escapeHtml(stepsJson)}">${escapeHtml(copyStepsLabel)}</button>
+            <a href="#planner" class="planner-btn-tertiary planner-nav-link" data-nav="planner" data-planner-section="extraction-opportunities">${escapeHtml(plannerT.jumpToExtractions ?? "Jump to extractions")}</a>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const showMoreBtn =
+    topTargets.length > 6
+      ? `<button type="button" class="planner-show-more-btn" data-planner-show-more>${escapeHtml(showMoreLabel)}</button>`
+      : "";
+
+  const topTargetsSection = `
+    <section class="overview-section" id="top-refactor-targets">
+      <h2 class="planner-bucket-title">${escapeHtml(topTargetsTitle)}</h2>
+      ${topTargetsHelper ? `<p class="section-helper text-muted">${escapeHtml(topTargetsHelper)}</p>` : ""}
+      <div class="planner-targets-list planner-bucket-cards">${topTargetsCards || `<p class="planner-bucket-empty">${escapeHtml(plannerT.emptyTopTargets ?? "No refactor targets detected.")}</p>`}</div>
+      ${showMoreBtn}
+    </section>
+  `;
+
+  const extractionCards = extractions
+    .map((e) => {
+      const recommended = (e.recommendedExtractions ?? []).slice(0, 4);
+      return `
+        <div class="card extraction-opportunity-card">
+          <div class="extraction-card-header">
+            <h3 class="card-title">${escapeHtml(e.patternName)}</h3>
+            <span class="extraction-count-badge">${e.componentCount} components</span>
+          </div>
+          <div class="extraction-why">${escapeHtml(e.whyThisMatters)}</div>
+          <div class="extraction-recommended">
+            <div class="extraction-meta">${escapeHtml(plannerT.recommendedExtractions ?? "Recommended extractions")}</div>
+            <ul>${recommended.map((r) => `<li>${escapeHtml(r)}</li>`).join("")}</ul>
+          </div>
+          <div class="action-footer-hierarchy">
+            <div class="action-footer-primary">
+              <a href="#components" class="planner-btn-primary planner-nav-link" data-nav="components" data-search="${escapeHtml(e.patternName)}">${escapeHtml(openComponents)}</a>
+            </div>
+            <div class="action-footer-tertiary">
+              <span class="planner-chip planner-chip-phase planner-chip-phase-${e.phase}">Phase ${e.phase}</span>
+              <span class="planner-chip planner-chip-cross-cutting">${escapeHtml(e.expectedBenefit)}</span>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const extractionsSection = `
+    <section class="overview-section" id="extraction-opportunities">
+      <h2 class="planner-bucket-title">${escapeHtml(extractionsTitle)}</h2>
+      ${extractionsHelper ? `<p class="section-helper text-muted">${escapeHtml(extractionsHelper)}</p>` : ""}
+      <div class="planner-bucket-cards">${extractionCards || `<p class="planner-bucket-empty">${escapeHtml(plannerT.emptyExtractions ?? "No extraction opportunities detected.")}</p>`}</div>
+    </section>
+  `;
+
+  const quickWinCards = quickWins
+    .map((q, idx) => {
+      const emphasized = idx === 0 ? "quick-win-card-emphasized" : "";
+      return `
+        <div class="card quick-win-catalog-card ${emphasized}">
+          <div class="quick-win-card-header">
+            <h3 class="card-title">${escapeHtml(q.issueName)}</h3>
+            <span class="quick-win-count-badge">${q.affectedCount} affected</span>
+          </div>
+          <div class="quick-win-explanation">${escapeHtml(q.explanation)}</div>
+          <div class="quick-win-fix">${escapeHtml(q.suggestedFix)}</div>
+          <div class="quick-win-rationale">${escapeHtml(q.quickWinRationale)}</div>
+          <a href="#components" class="planner-btn-primary planner-nav-link quick-win-cta" data-nav="components" data-search="${escapeHtml(q.issueName)}">${escapeHtml(openComponents)}</a>
+        </div>
+      `;
+    })
+    .join("");
+
+  const quickWinsSection = `
+    <section class="overview-section" id="quick-wins">
+      <h2 class="planner-bucket-title">${escapeHtml(quickWinsTitle)}</h2>
+      ${quickWinsHelper ? `<p class="section-helper text-muted">${escapeHtml(quickWinsHelper)}</p>` : ""}
+      <div class="planner-bucket-cards">${quickWinCards || `<p class="planner-bucket-empty">${escapeHtml(plannerT.emptyQuickWins ?? "No quick wins detected.")}</p>`}</div>
+    </section>
+  `;
+
+  return `
+    <div class="planner-page">
+      <div class="overview-section">
+        <h2 class="page-section-title section-title-caps">${escapeHtml(title)}</h2>
+        <p class="section-helper text-muted">${escapeHtml(helper)}</p>
+      </div>
+      ${planningSummaryHtml}
+      ${topTargetsSection}
+      ${extractionsSection}
+      ${quickWinsSection}
+    </div>
+  `;
 }
 
 export function renderHtmlReport(
@@ -468,13 +834,84 @@ export function renderHtmlReport(
       </div>
       <div class="overview-section">
         <h2 class="page-section-title section-title-caps">Detected patterns</h2>
-        <div class="empty-state empty-state-contextual">
-          No pattern intelligence is available yet for the React analyzer.
-          <div style="margin-top:10px;">
-            <a class="overview-action-link" href="#components" data-page="components" data-page-label="${pages.components}">Explore components</a>
-            <a class="overview-action-link" href="#rules" data-page="rules" data-page-label="${pages.rules}">Review rules</a>
+        ${
+          snapshot.patternData && snapshot.patternData.meta && snapshot.patternData.meta.totalPatterns > 0
+            ? (() => {
+                const entries = Object.values(snapshot.patternData.patterns ?? {});
+                const total = summary.componentCount ?? result.components.length;
+                const grid = entries
+                  .sort((a, b) => (b.meta?.count ?? 0) - (a.meta?.count ?? 0))
+                  .map((p) => {
+                    const count = p.meta?.count ?? 0;
+                    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+                    const impact = p.meta?.impactLevel ?? "low";
+                    const area = p.meta?.mostAffectedAreaForPattern;
+                    const key = p.key || "";
+                    const colorClass =
+                      key === "TEMPLATE_HEAVY_COMPONENT"
+                        ? "pattern-card-color-template"
+                        : key === "GOD_COMPONENT"
+                          ? "pattern-card-color-god"
+                          : key === "CLEANUP_RISK_COMPONENT"
+                            ? "pattern-card-color-cleanup"
+                            : key === "ORCHESTRATION_HEAVY_COMPONENT"
+                              ? "pattern-card-color-orchestration"
+                              : key === "LIFECYCLE_RISKY_COMPONENT"
+                                ? "pattern-card-color-lifecycle"
+                                : "";
+                    return `
+        <div class="pattern-card pattern-card-impact-${escapeHtml(impact)} ${colorClass}">
+          <div class="pattern-card-header">
+            <div class="pattern-card-title">
+              <div class="pattern-card-impact-badge">${escapeHtml(impact)}</div>
+              <h3 class="pattern-card-name">${escapeHtml(p.name || p.key || "Pattern")}</h3>
+            </div>
           </div>
-        </div>
+          <div class="pattern-card-meta">
+            <span class="pattern-card-count">${count} components</span>
+            <span class="pattern-card-pct">(${pct}%)</span>
+          </div>
+          ${
+            area
+              ? `<div class="pattern-card-area text-muted">Most affected: <span class="pattern-card-area-value">${escapeHtml(area)}</span></div>`
+              : `<div class="pattern-card-area text-muted">Most affected: <span class="pattern-card-area-value">—</span></div>`
+          }
+          <div class="pattern-card-actions">
+            <button type="button" class="btn-primary pattern-explore-btn" data-pattern-key="${escapeHtml(p.key || "")}">Explore</button>
+          </div>
+        </div>`;
+                  })
+                  .join("");
+
+                const purpose = `
+        <div class="patterns-page-purpose-minimal">
+          <span class="patterns-page-purpose-label">How to use this page:</span>
+          <ul class="patterns-page-purpose-bullets">
+            <li>Start with high-impact patterns.</li>
+            <li>Use Explore to see the affected components and a suggested first action.</li>
+            <li>Jump to Components to investigate and refactor safely.</li>
+          </ul>
+        </div>`;
+
+                return `${purpose}<div class="pattern-overview-grid">${grid}</div>
+        <div class="patterns-cta-block">
+          <h3 class="patterns-cta-title">Where to go next</h3>
+          <div class="patterns-cta-links">
+            <a class="patterns-cta-link patterns-cta-primary" href="#components" data-page="components" data-page-label="${escapeHtml(pages.components)}">Explore components</a>
+            <a class="patterns-cta-link" href="#rules" data-page="rules" data-page-label="${escapeHtml(pages.rules)}">Review rules</a>
+          </div>
+        </div>`;
+              })()
+            : `
+        <div class="pattern-empty-state">
+          <div class="pattern-empty-message">No patterns detected yet.</div>
+          <div class="pattern-empty-hint">Patterns are derived from rule findings. Start by reviewing affected components and rules.</div>
+          <div class="pattern-empty-links">
+            <a class="pattern-empty-link" href="#components" data-page="components" data-page-label="${escapeHtml(pages.components)}">Explore components</a>
+            <a class="pattern-empty-link" href="#rules" data-page="rules" data-page-label="${escapeHtml(pages.rules)}">Review rules</a>
+          </div>
+        </div>`
+        }
       </div>
     </div>
   `;
@@ -647,35 +1084,9 @@ export function renderHtmlReport(
 
   const rulesHtml = `<div class="rules-page">${rulesInnerHtml}</div>`;
 
-  const structureHtml = `
-    <div class="structure-page">
-      <div class="overview-section">
-        <h2 class="page-section-title section-title-caps">Structure</h2>
-        <p class="section-helper text-muted">Workspace-level structure concerns and boundary signals.</p>
-      </div>
-      <div class="overview-section">
-        <h2 class="page-section-title section-title-caps">Concerns</h2>
-        <div class="empty-state empty-state-contextual">
-          Structure analysis is not available yet for the React analyzer.
-        </div>
-      </div>
-    </div>
-  `;
+  const structureHtml = renderStructurePage(result.structureConcerns, t);
 
-  const plannerHtml = `
-    <div class="planner-page">
-      <div class="overview-section">
-        <h2 class="page-section-title section-title-caps">Planner</h2>
-        <p class="section-helper text-muted">Prioritized refactor plan and quick wins.</p>
-      </div>
-      <div class="overview-section">
-        <h2 class="page-section-title section-title-caps">Refactor plan</h2>
-        <div class="empty-state empty-state-contextual">
-          Refactor planner is not available yet for the React analyzer.
-        </div>
-      </div>
-    </div>
-  `;
+  const plannerHtml = renderPlannerPage({ snapshot, t });
 
   const placeholder = (title: string) => `
     <div class="overview-section">
@@ -825,14 +1236,17 @@ export function renderHtmlReport(
   ${overviewCompareDetailModalShell}
 
   <script>
-    window.__MODULENS_SNAPSHOT__ = ${JSON.stringify(snapshot).replace(/<\/script>/gi, "<\\/script>")};
-    window.__SNAPSHOT_HISTORY__ = ${JSON.stringify(snapshotHistory).replace(/<\/script>/gi, "<\\/script>")};
-    window.__SNAPSHOT_COMPARISONS__ = ${JSON.stringify(snapshotComparisons).replace(/<\/script>/gi, "<\\/script>")};
-    window.__REPORT_COMPONENT_DETAILS__ = ${JSON.stringify(snapshot.componentDetailsMap ?? {}).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULES_BY_ID__ = ${JSON.stringify(Object.fromEntries(RULES_REGISTRY.map((r) => [r.id, r]))).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULE_VIOLATION_COUNTS__ = ${JSON.stringify(ruleViolationCounts).replace(/<\/script>/gi, "<\\/script>")};
-    window.__RULE_TO_AFFECTED__ = ${JSON.stringify(ruleToAffectedComponents).replace(/<\/script>/gi, "<\\/script>")};
-    window.__TRANSLATIONS__ = ${JSON.stringify(t).replace(/<\/script>/gi, "<\\/script>")};
+    window.__MODULENS_SNAPSHOT__ = ${safeJsonForInlineScript(snapshot)};
+    window.__SNAPSHOT_HISTORY__ = ${safeJsonForInlineScript(snapshotHistory)};
+    window.__SNAPSHOT_COMPARISONS__ = ${safeJsonForInlineScript(snapshotComparisons)};
+    window.__REPORT_COMPONENT_DETAILS__ = ${safeJsonForInlineScript(snapshot.componentDetailsMap ?? {})};
+    window.__PATTERN_DATA__ = ${safeJsonForInlineScript(snapshot.patternData ?? { patterns: {}, meta: { totalPatterns: 0 } })};
+    window.__STRUCTURE_BY_TYPE__ = ${safeJsonForInlineScript(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c) => [c.concernType, c])))};
+    window.__STRUCTURE_TO_PATHS__ = ${safeJsonForInlineScript(Object.fromEntries((result.structureConcerns?.concerns ?? []).map((c) => [c.concernType, c.affectedPaths])))};
+    window.__RULES_BY_ID__ = ${safeJsonForInlineScript(Object.fromEntries(RULES_REGISTRY.map((r) => [r.id, r])))};
+    window.__RULE_VIOLATION_COUNTS__ = ${safeJsonForInlineScript(ruleViolationCounts)};
+    window.__RULE_TO_AFFECTED__ = ${safeJsonForInlineScript(ruleToAffectedComponents)};
+    window.__TRANSLATIONS__ = ${safeJsonForInlineScript(t)};
   </script>
   <script>
 ${REPORT_CLIENT_SCRIPT_LITE}

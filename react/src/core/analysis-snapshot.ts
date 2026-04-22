@@ -14,6 +14,7 @@ import {
   buildComponentsExplorerItems,
   prepareSections,
 } from "../report/html/html-report-presenter";
+import { buildPatternData } from "../report/html/pattern-data-builder";
 
 export const CURRENT_SNAPSHOT_VERSION = 1;
 
@@ -82,7 +83,10 @@ export function createAnalysisSnapshot(result: ScanResult, analyzerVersion?: str
   const sections = prepareSections(result, {
     componentsExplorerItems,
   });
-  const patternData: PatternData = { patterns: {}, meta: { totalPatterns: 0 } };
+  const patternData: PatternData = buildPatternData({
+    result,
+    componentDetailsMap,
+  });
 
   const withoutHash = {
     snapshotVersion: CURRENT_SNAPSHOT_VERSION,

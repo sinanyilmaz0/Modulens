@@ -1,3 +1,5 @@
+import type { StructureAnalysisResult } from "./structure-models";
+
 export interface WorkspaceSummary {
   projectCount: number;
   componentCount: number;
@@ -38,6 +40,8 @@ export interface ScanResult {
   ruleViolationCounts: Record<string, number>;
   /** Per-rule affected component file paths (for Rules page workspace impact). */
   ruleToAffectedComponents?: Record<string, string[]>;
+  /** Workspace-level structure concerns derived from file/folder signals. */
+  structureConcerns?: StructureAnalysisResult;
   warningsAndRecommendations: string[];
 }
 
